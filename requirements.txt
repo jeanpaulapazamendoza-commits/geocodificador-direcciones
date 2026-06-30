@@ -1,0 +1,6 @@
+# Núcleo de la librería (geocodificador.py)
+requests
+
+# Solo para la demo interactiva (app_demo.py)
+streamlit
+pandas

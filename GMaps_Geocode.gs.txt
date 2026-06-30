@@ -1,0 +1,488 @@
+GMaps_Geocode.gs
+
+/**
+ * Get the full address or an address component of a partial location or pair of coordinates (latitude, longitude) on Google Maps.
+ *
+ * =GMAPS_ADDRESS(partialAddress, part)
+ *
+ * @param {String} partialAddress Partial location, postcode or pair of latitude,longitude (e.g. "10.9459495,  -74.7947215") to lookup
+ * @param {String} part Address part to get, can be "country", "locality".
+ * @return {String} Full formatted address.
+ * @customFunction
+ */
+function GMAPS_ADDRESS (partialAddress, part = null) {
+  return CallWithCache(GMAPS_ADDRESS_NC,[partialAddress,part]);
+}
+geocode
+function GMAPS_ADDRESS_NC (partialAddress, part = null) {
+var res = Maps.newGeocoder().geocode(partialAddress);
+  const { results: [data = {}] = [] } = res;
+
+  console.log(data.address_components);
+
+  if(!part){
+    return data.formatted_address;
+  }
+
+  const [{ short_name, long_name } = {}] = data.address_components.filter(
+    ({ types: [level] }) => {
+      return level === part;
+    }
+  );
+  return `${long_name} (${short_name})`;
+}
+
+/**
+ * Get the coordinates (latitude, longitude) of a partial location on Google Maps.
+ *
+ * =GMAPS_LATLONG(partialAddress)
+ *
+ * @param {String} partialAddress Partial location, postcode or pair of latitude,longitude (e.g. "38.723491, -9.139714") to lookup
+ * @return {String} Pair of latitude, longitude in the format "xx.xxx, yy.yyy".
+ * @customFunction
+ */
+function GMAPS_LATLONG (partialAddress) {
+  return CallWithCache(GMAPS_LATLONG_NC,[partialAddress]);
+}
+function GMAPS_LATLONG_NC (partialAddress) {
+  var res = Maps.newGeocoder().geocode(partialAddress);
+  const { results: [data = null] = [] } = res;
+  console.log(data.address_components);
+
+  const { geometry: { location: { lat, lng } } = {} } = data;
+  return `${lat}, ${lng}`;
+}
+
+
+
+
+GMaps_Routes.g
+
+/**
+ * Get travel time on Google Maps.
+ *
+ * =GMAPS_TIME("Gran Via 1, Barcelona, Spain", "Puerta del Sol, Madrid, Spain", "driving")
+ *
+ * @param {String} origin Starting address
+ * @param {String} destination Destination address
+ * @param {String} mode Travel mode (driving, walking, bicycling, transit)
+ * @return {String} Travel time in minutes
+ * @customFunction
+ */
+function GMAPS_TIME (origin, destination, mode = "walking") {
+  return CallWithCache(GMAPS_TIME_NC,[origin, destination, mode]);
+}
+
+function GMAPS_TIME_NC (origin, destination, mode = "walking") {
+  var data = gmapsRoute(origin,destination,mode);
+  //const { legs: [{ duration: { text: time } } = {}] = [] } = data;
+  const { legs: [{ duration: { value: time } } = {}] = [] } = data;
+  return time;
+}
+
+/**
+ * Get travel distance on Google Maps.
+ *
+ * =GMAPS_DISTANCE("Gran Via 1, Barcelona, Spain", "Puerta del Sol, Madrid, Spain", "driving")
+ *
+ * @param {String} origin Starting address
+ * @param {String} destination Destination address
+ * @param {String} mode Travel mode (driving, walking, bicycling, transit)
+ * @return {String} Travel distance in meters
+ * @customFunction
+ */
+function GMAPS_DISTANCE (origin, destination, mode = "walking") {
+  return CallWithCache(GMAPS_DISTANCE_NC,[origin, destination, mode]);
+}
+
+function GMAPS_DISTANCE_NC (origin, destination, mode = "walking") {
+  var data = gmapsRoute(origin,destination,mode);
+  //const { legs: [{ distance: { text: distance } } = {}] = [] } = data;
+  const { legs: [{ distance: { value: distance } } = {}] = [] } = data;
+  return distance;
+}
+
+function gmapsRoute (origin, destination, mode = "walking") {
+  var directions = Maps.newDirectionFinder()
+    .setOrigin(origin)
+    .setDestination(destination)
+    .setMode(mode)
+    .getDirections();
+  //console.log(directions);
+  const { routes: [data] = [] } = directions;
+  //console.log(data);
+  return data;
+}
+
+
+Cache.gs
+
+function setCache (key, value) {
+  const secsExp = 6 * 60 * 60; // 6 hours
+  CacheService.getDocumentCache().put(md5(key), JSON.stringify(value), secsExp);
+};
+
+function getCache (key) {
+  var value = CacheService.getDocumentCache().get(md5(key));
+  try{
+    return JSON.parse(value)
+  }catch{
+    return null;
+  }
+};
+
+function md5 (key) {
+  const keyLowerClean = key.toLowerCase().replace(/\s/g, "");
+  return Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, keyLowerClean));
+};
+
+function CallWithCache(fn,args){
+  const key = [fn.name].concat(JSON.stringify(args)).join("|");
+  //console.log(`cache key:${key}`);
+  var value = getCache(key);
+  if (value !== null){
+    //console.log("cache hit");
+    return value;
+  }
+  //console.log("cache miss");
+  value = fn(...args);
+  setCache(key, value);
+  return value;
+}
+
+Utils.gs
+
+function Haversine(origin, destination){
+  try{
+    return calcCrow(origin.split(',')[0].trim(),origin.split(',')[1].trim(),
+                    destination.split(',')[0].trim(),destination.split(',')[1].trim()
+    );
+  }catch(e){
+    console.log("Haversine error");
+    console.log(origin);
+    console.log(destination);
+    throw (e);
+  }
+}
+
+//This function takes in latitude and longitude of two location and returns the distance between them as the crow flies (in km)
+function calcCrow(lat1, lon1, lat2, lon2) 
+{
+  var R = 6371; // km
+  var dLat = toRad(lat2-lat1);
+  var dLon = toRad(lon2-lon1);
+  var lat1 = toRad(lat1);
+  var lat2 = toRad(lat2);
+
+  var a = Math.sin(dLat/2) * Math.sin(dLat/2) +
+    Math.sin(dLon/2) * Math.sin(dLon/2) * Math.cos(lat1) * Math.cos(lat2); 
+  var c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a)); 
+  var d = R * c;
+  return d;
+}
+
+// Converts numeric degrees to radians
+function toRad(Value) 
+{
+    return Value * Math.PI / 180;
+}
+
+function pathDistance(path,coords){
+  var ret = 0;
+  for(var i = 1 ; i<path.length ; i++){
+    ret += Haversine(coords[path[i-1]],coords[path[i]]);
+  }
+  return ret;
+}
+
+function swap(path, i, j) {
+    var clone = path.slice(0);
+    var temp = clone[i];
+    clone[i] = clone[j];
+    clone[j] = temp;
+    return clone;
+};
+
+
+
+GMaps_Routing.gs
+
+/**
+ * Get optimal route across all points specified.
+ *
+ * =GMAPS_BEST_ROUTE("A1:A20","driving",true,"ADDRESSES")
+ *
+ * @param {Array<String>} List of addresses to route
+ * @param {String} mode Travel mode (driving, walking, bicycling, transit)
+ * @param {bool} Include starting point as last stop, to close a roundtrip route
+ * @param {String} Output format: "ORDER","ADDRESSES","COORDS","GEOJSON"
+ * @return {Array<String>} Route stops in optimal order
+ * @customFunction
+ */
+function GMAPS_BEST_ROUTE(addrs, mode ="driving", returnToStart = false, format = "ADDRESSES"){
+  addrs = addrs.filter(a=>a!="");
+  var coords = addrs.map(addr => GMAPS_LATLONG(addr));
+
+  var startCoords = coords[0];
+  var endCoords = returnToStart ? coords[0] : coords[coords.length-1];
+  var wpCoords = returnToStart ? coords.slice(1) : coords.slice(1,coords.length-1);
+
+  var startAddr = addrs[0];
+  var endAddr = returnToStart ? addrs[0] : addrs[addrs.length-1];
+  var wpAddrs = returnToStart ? addrs.slice(1) : addrs.slice(1,addrs.length-1);
+
+  var wpOrder = gmapsRouteWaypoints(startCoords,endCoords,wpCoords,mode,true);
+  console.log(wpOrder);
+  var order = [0].concat(wpOrder.map(i=>i+1)).concat(returnToStart?0:coords.length-1);
+  console.log(order);
+
+  return FORMATTERS[format](
+    order
+    ,[startCoords].concat(wpCoords).concat(endCoords)
+    ,[startAddr].concat(wpAddrs).concat(endAddr)
+  );
+}
+
+function gmapsRouteWaypoints (start, end, waypoints, mode = "driving", optimize = false) {
+  return CallWithCache(gmapsRouteWaypoints_NC,[start, end, waypoints, mode, optimize]);
+}
+
+function gmapsRouteWaypoints_NC (start, end, waypoints, mode = "driving", optimize = false) {
+  var d = Maps.newDirectionFinder()
+    .setOrigin(start)
+    .setDestination(end)
+    .setOptimizeWaypoints(optimize)
+    .setMode(mode);
+  waypoints.forEach(p => d.addWaypoint(p));
+  var directions = d.getDirections();
+  if(directions.error_message){
+    throw directions.error_message;
+  }
+  if(directions.status == "ZERO_RESULTS") throw ("No results found!");
+  const { routes: [data] = [] } = directions;
+  return data.waypoint_order;
+}
+
+
+TT_Routing.gs
+
+const METHODS={
+  "NAIVE": (c,r) => naive(c,null,null,r).path,
+  "NN": (c,r) => nearestNeighbor(c,r),
+  "NNOPT": (c,r) => pathOptimize(nearestNeighbor(c,r),c,true),
+  "SA": (c,r) => saRoute(c,r)
+};
+
+/**
+ * Get optimal route across all points specified.
+ *
+ * =TT_BEST_ROUTE("A1:A20","B1:20",true,"SA","ADDRESSES")
+ *
+ * @param {Array<String>} List of addresses to route, must correspond to coordinates
+ * @param {Array<String>} List of coordinates to route, must correspond to addresses
+ * @param {bool} Include starting point as last stop, to close a roundtrip route
+ * @param {String} Routing method: "NAIVE","NN","NNOPT","SA"
+ * @param {String} Output format: "ORDER","ADDRESSES","COORDS","GEOJSON"
+ * @return {String} Optimal route
+ * @customFunction
+ */
+function TT_BEST_ROUTE(addrs, coords, returnToStart = false, method = "NAIVE", format = "ADDRESSES"){
+  addrs = addrs.filter(a=>a!="");
+  coords = coords.filter(c=>c!="").map(c=>""+c);
+  if(coords.length!=addrs.length){
+    throw "addrs and coords must be of the same length";
+  }
+  var order = METHODS[method](coords,returnToStart);
+  console.log(order);
+  return FORMATTERS[format](order,coords,addrs);
+}
+
+TT_Routing.GeoJSON.gs
+
+// check http://geojson.io
+
+/**
+ * Get GeoJSON output for a set of coordinates LatLong.
+ *
+ * =GEOJSON_TRACK("A1:A20")
+ *
+ * @param {Array<String>} List of coordinates to include in GeoJSON
+ * @return {String} GeoJSON output
+ * @customFunction
+ */
+function GEOJSON_TRACK(coords){
+  return JSON.stringify(getGeoWithTrack(coords.filter(c=>c!="").map(c=>""+c)));
+}
+
+function getGeoPointFeature(coords, color = "#7e7e7e"){
+  return {
+      "type": "Feature",
+      "properties": {
+        "marker-color": color
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": coordsToGeoPoint(coords)
+      }};
+}
+
+function getGeoWithTrack(coordsArr){
+  var ret = {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "properties": {},
+        "geometry": {
+          "type": "LineString",
+          "coordinates": coordsArr.map(c=>c.split(',').map(s => parseFloat(s)).reverse())
+        }
+      }
+    ]
+  };
+  coordsArr.forEach(c => ret.features.push(getGeoPointFeature(c)));
+  ret.features.push(getGeoPointFeature(coordsArr[0],"#50bd28"));
+  return ret;
+}
+
+// https://stackoverflow.com/a/57653830
+function coordsToGeoPoint(coords){
+  return coords.split(',').map(s => parseFloat(s)).reverse();
+}
+
+
+
+
+
+
+TT_Rounting.Formatters.gs
+
+
+const FORMATTERS = {
+  "ORDER": (p,c,a) => p,
+  "ADDRESSES": (p,c,a) => p.map(i=>a[i]),
+  "COORDS": (p,c,a) => p.map(i=>c[i]),
+  "GEOJSON": (p,c,a) => {
+      var coordsOpti = p.map(i=>c[i]);
+      var geoJSON = getGeoWithTrack(coordsOpti);
+      return JSON.stringify(geoJSON);
+  }
+};
+
+
+TT_Routing.Native.gs
+
+function naive(coords,path=null,remaining=null,returnToStart=false){
+  if(coords.length>10){
+    throw("Route too long for naive approach.");
+  }
+  if(path==null){
+    remaining = coords.map((e,i) => i);
+    path = [remaining[0]];
+    remaining = remaining.slice(1);
+    if(returnToStart){
+      remaining = remaining.concat(0);
+    }
+  }
+  if(remaining.length==1){
+    var newPath=path.concat(remaining);
+    var ret = {path:newPath, dist: pathDistance(newPath,coords)};
+    //console.log(ret);
+    return ret;
+  }
+  var children=[];
+  //for(var i=0;i<remaining.length-(returnToStart?1:0);i++){
+  for(var i=0;i<remaining.length-1;i++){
+    var newPath=path.concat(remaining[i]);
+    var newRemaining=remaining.slice(0);
+    newRemaining.splice(i,1);
+    children.push(naive(coords,newPath,newRemaining,returnToStart));
+  }
+  return children.sort((a,b) => a.dist-b.dist)[0];
+}
+
+TT_Routing.nearest.gs
+
+function nearestNeighbor(coords, returnToStart = false){
+  var remaining = coords.map((e,i) => i);
+  path = [remaining[0]];
+
+  for (var i = 0; i < coords.length - (returnToStart?1:2); i++) {
+      var nearestDistance = Number.MAX_VALUE;
+      var nearestPoint = null;
+      var indexInRemaining = 0;
+
+      // find nearest neighbor
+      for (var j = i + 1; j < coords.length - (returnToStart?0:1); j++) {
+          currentDistance = Haversine(""+coords[path[i]],""+coords[remaining[j]]);
+          if (currentDistance < nearestDistance) {
+              nearestPoint = remaining[j];
+              nearestDistance = currentDistance;
+              indexInRemaining = j;
+          }
+      }
+      remaining = swap(remaining, i + 1, indexInRemaining);
+      path.push(remaining[i + 1]);
+  }
+  /*
+  if(returnToStart){
+    // add start as last index
+    path.push(0);
+  }
+  */
+  path.push(returnToStart?0:coords.length-1);
+  return path;
+}
+
+function pathOptimize(path,coords,lastStopFixed=true){
+  var len=path.length-(lastStopFixed?1:0);
+  var best = path.slice(0);
+  for (i = 1; i < len; i++) {
+      for (ii = i+1; ii < len; ii++) {
+          var newSolution = swap(best,i,ii);
+          if (pathDistance(best,coords) > pathDistance(newSolution,coords)) {
+              best = newSolution;
+          }
+      }
+  }
+  return best;
+}
+
+
+TT_Routing.SA.gs
+
+function saRoute(coords,returnToStart=false) {
+
+  function acceptanceProbability(energy, newEnergy, temperature) {
+    if (newEnergy < energy) {
+        return 1.0;
+    }
+    return Math.exp((energy - newEnergy) / temperature);
+  }
+
+  var temp = 10000,
+      coolingRate = 0.001,
+      currentSolution = nearestNeighbor(coords,returnToStart);
+  var best = currentSolution.slice(0);
+
+  while (temp > 1) {
+      //var size=currentSolution.length-1-(returnToStart?1:0);
+      var size=currentSolution.length-2;
+      var tourPos1 = Math.floor(size * Math.random())+1;
+      var tourPos2 = Math.floor(size * Math.random())+1;
+
+      var newSolution = swap(currentSolution,tourPos1,tourPos2);
+
+      var currentEnergy = pathDistance(currentSolution,coords);
+      var neighbourEnergy = pathDistance(newSolution,coords);
+
+      if (acceptanceProbability(currentEnergy, neighbourEnergy, temp) > Math.random()) {
+          currentSolution = newSolution.slice(0);
+      }
+      if (pathDistance(currentSolution,coords) < pathDistance(best,coords)) {
+          best = currentSolution.slice(0);
+      }
+      temp *= 1 - coolingRate;
+  }
+  return best;
+}
