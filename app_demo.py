@@ -23,19 +23,27 @@ with st.sidebar:
     st.header("⚙️ Configuración")
     proveedor = st.radio(
         "Proveedor",
-        ["nominatim", "google"],
+        ["nominatim", "apps_script", "google"],
         format_func=lambda p: {"nominatim": "Nominatim (gratis)",
+                               "apps_script": "Google vía Apps Script (gratis) ⭐",
                                "google": "Google Maps (API key)"}[p],
     )
-    api_key = None
+    api_key = apps_script_url = apps_script_token = None
     if proveedor == "google":
         api_key = st.text_input("Google API key", type="password",
-                                help="Requiere facturación activada en Google Cloud.")
+                                help="Requiere facturación activada en Google Cloud.") or None
+    elif proveedor == "apps_script":
+        apps_script_url = st.text_input(
+            "URL de la Web App (/exec)",
+            help="Despliega apps_script_web_app.gs como Web App con acceso "
+                 "«Cualquiera» y pega la URL /exec. Precisión de Google sin API key.") or None
+        apps_script_token = st.text_input("Token (opcional)", type="password") or None
     pais = st.text_input("Sesgo por país (ISO-2)", value="pe",
                          help="Mejora la precisión. Ej.: pe, cl, mx. Vacío = global.") or None
     idioma = st.text_input("Idioma", value="es")
 
-prov_kw = dict(proveedor=proveedor, api_key=api_key, idioma=idioma)
+prov_kw = dict(proveedor=proveedor, api_key=api_key, idioma=idioma,
+               apps_script_url=apps_script_url, apps_script_token=apps_script_token)
 
 tab1, tab2, tab3 = st.tabs(["📍 Dirección → Coords", "🏠 Coords → Dirección", "📑 Lote (CSV)"])
 

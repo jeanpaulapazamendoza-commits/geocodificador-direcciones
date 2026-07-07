@@ -46,7 +46,24 @@ print(r.direccion)
 # Con Google (más preciso)
 r = geocode("Jr. de la Unión 800, Lima", proveedor="google",
             api_key="TU_API_KEY", pais="pe")
+
+# Precisión de Google SIN API key: vía una Web App de Apps Script (gratis)
+r = geocode("Jr. de la Unión 800, Lima", proveedor="apps_script",
+            apps_script_url="https://script.google.com/macros/s/XXXX/exec", pais="pe")
 ```
+
+### 🟢 Proveedor "Google gratis" vía Apps Script (recomendado para Perú/LatAm)
+
+Google Apps Script incluye `Maps.newGeocoder()`, que usa el geocoder de Google
+**sin API key ni facturación**. Puedes exponerlo como Web App y usarlo desde aquí:
+
+1. Abre [`apps_script_web_app.gs`](apps_script_web_app.gs) y sigue sus instrucciones
+   (pegar en <https://script.google.com>, Implementar → Aplicación web, acceso
+   «Cualquiera», copiar la URL `/exec`).
+2. Úsalo con `proveedor="apps_script"` y `apps_script_url="…/exec"`.
+
+Ventaja: precisión de Google (entiende direcciones informales y Plus Codes) sin el
+engorro de crear una API key en Google Cloud.
 
 ### Procesar una lista (CSV de clientes)
 
